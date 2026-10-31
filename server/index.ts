@@ -589,7 +589,7 @@ CREATE TABLE IF NOT EXISTS resident_portal_tokens (token_hash TEXT PRIMARY KEY, 
 CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, organization_id TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS org_settings (organization_id TEXT PRIMARY KEY, owner_phone TEXT NOT NULL DEFAULT '', business_name TEXT NOT NULL DEFAULT '', business_address TEXT NOT NULL DEFAULT '', payment_upi TEXT NOT NULL DEFAULT '', bank_name TEXT NOT NULL DEFAULT '', bank_account TEXT NOT NULL DEFAULT '', bank_ifsc TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS properties (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, name TEXT NOT NULL, address TEXT NOT NULL, type TEXT NOT NULL DEFAULT 'PG / Co-living', beds INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, floor_name TEXT NOT NULL DEFAULT '');
-CREATE TABLE IF NOT EXISTS rooms (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, property_id TEXT NOT NULL, number TEXT NOT NULL, type TEXT NOT NULL DEFAULT 'Standard', created_at TEXT NOT NULL, floor_name TEXT NOT NULL DEFAULT '', UNIQUE(organization_id,property_id,number), FOREIGN KEY(property_id) REFERENCES properties(id) ON DELETE CASCADE);
+CREATE TABLE IF NOT EXISTS rooms (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, property_id TEXT NOT NULL, number TEXT NOT NULL, type TEXT NOT NULL DEFAULT 'Standard', created_at TEXT NOT NULL, floor_name TEXT NOT NULL DEFAULT '', public_description TEXT NOT NULL DEFAULT '', public_photo TEXT NOT NULL DEFAULT '', public_rent INTEGER NOT NULL DEFAULT 0, public_listed INTEGER NOT NULL DEFAULT 0, UNIQUE(organization_id,property_id,number), FOREIGN KEY(property_id) REFERENCES properties(id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS beds (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, room_id TEXT NOT NULL, label TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(room_id,label), FOREIGN KEY(room_id) REFERENCES rooms(id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS meter_readings (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, property_id TEXT NOT NULL, meter_type TEXT NOT NULL CHECK(meter_type IN ('Main meter','Sub meter')), period_year INTEGER NOT NULL, period_month INTEGER NOT NULL, floor_name TEXT NOT NULL DEFAULT '', room_id TEXT, room_number TEXT NOT NULL DEFAULT '', common_reading REAL NOT NULL DEFAULT 0, reading REAL, created_at TEXT NOT NULL, FOREIGN KEY(property_id) REFERENCES properties(id) ON DELETE CASCADE, FOREIGN KEY(room_id) REFERENCES rooms(id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS electricity_cycles (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, property_id TEXT NOT NULL, period_year INTEGER NOT NULL, period_month INTEGER NOT NULL, rate REAL NOT NULL CHECK(rate>0), status TEXT NOT NULL DEFAULT 'Draft' CHECK(status IN ('Draft','Finalized')), finalized_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(organization_id,property_id,period_year,period_month), FOREIGN KEY(property_id) REFERENCES properties(id) ON DELETE CASCADE);
@@ -636,6 +636,17 @@ CREATE INDEX IF NOT EXISTS resident_portal_maintenance_resident_idx ON resident_
 CREATE TABLE IF NOT EXISTS password_reset_tokens (token_hash TEXT PRIMARY KEY, account_type TEXT NOT NULL CHECK(account_type IN ('OWNER','RESIDENT')), account_key TEXT NOT NULL, expires_at TEXT NOT NULL, used_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS password_reset_account_idx ON password_reset_tokens(account_type,account_key,created_at DESC);
 `);
+const partnerClientTable = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='partner_clients'").get() as { sql?: string } | undefined;
+if (partnerClientTable?.sql && !partnerClientTable.sql.includes("'PAYOUT'")) {
+  const migratePartnerPayoutStage = db.transaction(() => {
+    db.exec("ALTER TABLE partner_clients RENAME TO partner_clients_pre_payout");
+    db.exec("CREATE TABLE partner_clients (id TEXT PRIMARY KEY, partner_id TEXT NOT NULL, name TEXT NOT NULL, phone TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '', business_name TEXT NOT NULL DEFAULT '', area TEXT NOT NULL DEFAULT '', stage TEXT NOT NULL DEFAULT 'POTENTIAL' CHECK(stage IN ('POTENTIAL','CONTACTED','FOLLOW_UP','CONVERTED','PAYOUT')), notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, FOREIGN KEY(partner_id) REFERENCES partner_applications(id) ON DELETE CASCADE)");
+    db.exec("INSERT INTO partner_clients (id,partner_id,name,phone,email,business_name,area,stage,notes,created_at,updated_at) SELECT id,partner_id,name,phone,email,business_name,area,stage,notes,created_at,updated_at FROM partner_clients_pre_payout");
+    db.exec("DROP TABLE partner_clients_pre_payout");
+    db.exec("CREATE INDEX IF NOT EXISTS partner_clients_partner_idx ON partner_clients(partner_id,updated_at DESC)");
+  });
+  migratePartnerPayoutStage();
+}
 var desktopMasterColumns = new Set(db.prepare("PRAGMA table_info(desktop_master_license)").all().map((column) => column.name));
 if (!desktopMasterColumns.has("expires_at")) db.exec("ALTER TABLE desktop_master_license ADD COLUMN expires_at TEXT NOT NULL DEFAULT ''");
 installCommercialSchema(db);
@@ -774,6 +785,10 @@ if (!db.prepare("PRAGMA table_info(users)").all().some((c) => c.name === "role")
 if (!db.prepare("PRAGMA table_info(properties)").all().some((c) => c.name === "rooms_count")) db.exec("ALTER TABLE properties ADD COLUMN rooms_count INTEGER NOT NULL DEFAULT 0");
 if (!db.prepare("PRAGMA table_info(properties)").all().some((c) => c.name === "floor_name")) db.exec("ALTER TABLE properties ADD COLUMN floor_name TEXT NOT NULL DEFAULT ''");
 if (!db.prepare("PRAGMA table_info(rooms)").all().some((c) => c.name === "floor_name")) db.exec("ALTER TABLE rooms ADD COLUMN floor_name TEXT NOT NULL DEFAULT ''");
+if (!db.prepare("PRAGMA table_info(rooms)").all().some((c) => c.name === "public_description")) db.exec("ALTER TABLE rooms ADD COLUMN public_description TEXT NOT NULL DEFAULT ''");
+if (!db.prepare("PRAGMA table_info(rooms)").all().some((c) => c.name === "public_photo")) db.exec("ALTER TABLE rooms ADD COLUMN public_photo TEXT NOT NULL DEFAULT ''");
+if (!db.prepare("PRAGMA table_info(rooms)").all().some((c) => c.name === "public_rent")) db.exec("ALTER TABLE rooms ADD COLUMN public_rent INTEGER NOT NULL DEFAULT 0");
+if (!db.prepare("PRAGMA table_info(rooms)").all().some((c) => c.name === "public_listed")) db.exec("ALTER TABLE rooms ADD COLUMN public_listed INTEGER NOT NULL DEFAULT 0");
 if (!db.prepare("PRAGMA table_info(residents)").all().some((c) => c.name === "security_deposit")) db.exec("ALTER TABLE residents ADD COLUMN security_deposit INTEGER NOT NULL DEFAULT 0");
 for (const [name, ddl] of [["stay_type", "TEXT NOT NULL DEFAULT 'Monthly'"], ["professional", "TEXT NOT NULL DEFAULT ''"], ["check_out_date", "TEXT NOT NULL DEFAULT ''"], ["per_day_rent", "INTEGER NOT NULL DEFAULT 0"], ["address", "TEXT NOT NULL DEFAULT ''"], ["company_name", "TEXT NOT NULL DEFAULT ''"]]) if (!db.prepare("PRAGMA table_info(residents)").all().some((c) => c.name === name)) db.exec(`ALTER TABLE residents ADD COLUMN ${name} ${ddl}`);
 if (!db.prepare("PRAGMA table_info(enquiries)").all().some((c) => c.name === "assigned_room")) db.exec("ALTER TABLE enquiries ADD COLUMN assigned_room TEXT NOT NULL DEFAULT ''");
@@ -1687,7 +1702,7 @@ app.post("/api/resident/portal/signup", (req, res) => {
 app.post("/api/resident/portal/login", (req, res) => {
   const identifier = String(req.body?.identifier || req.body?.email || "").trim().toLowerCase(), password = String(req.body?.password || ""), digits = (v) => String(v || "").replace(/\D/g, "");
   if (!identifier || !password) return res.status(400).json({ error: "Enter the resident email or mobile number and password." });
-  const emailLogin = identifier.includes("@"), phoneKey = digits(identifier);
+  const emailLogin = identifier.includes("@"), phoneKey = digits(identifier), localPhoneKey = phoneKey.length >= 10 ? phoneKey.slice(-10) : phoneKey;
   if (!emailLogin && phoneKey && residentSuspended(phoneKey)) return res.status(403).json({ error: "This resident account is suspended. Contact support." });
   const candidates = db.prepare("SELECT id,name,email,phone,organization_id as organizationId,portal_password_hash as passwordHash FROM residents WHERE lower(email)=? OR phone<>'' ORDER BY created_at DESC LIMIT 5000").all(emailLogin ? identifier : "");
   const matches = candidates.filter((x) => {
@@ -1704,23 +1719,33 @@ app.post("/api/resident/portal/login", (req, res) => {
     return res.json({ accessToken: token2, resident: { id: resident.id, name: resident.name, email: resident.email }, accountType: "resident" });
   }
   if (emailLogin || !phoneKey) return res.status(401).json({ error: "Resident email/phone or password is incorrect." });
-  const registered = db.prepare("SELECT name,email,password_hash as passwordHash FROM resident_portal_signups WHERE phone_key=?").get(phoneKey);
+  // Sign-up/enquiry forms may store an international prefix while residents
+  // commonly sign in with the local number. Resolve that consistently, but
+  // refuse ambiguous suffix matches rather than choosing another account.
+  const signups = db.prepare("SELECT phone_key as phoneKey,name,email,password_hash as passwordHash FROM resident_portal_signups").all()
+    .filter((row) => digits(row.phoneKey) === phoneKey || digits(row.phoneKey).length >= 10 && digits(row.phoneKey).slice(-10) === localPhoneKey);
+  if (signups.length > 1) return res.status(409).json({ error: "This mobile number matches more than one resident account. Contact support to verify the correct account." });
+  const registered = signups[0];
   if (registered) {
-    if (!bcrypt2.compareSync(password, registered.passwordHash)) return res.status(401).json({ error: "Resident phone or password is incorrect." });
-    const token = createResidentAccessToken("", phoneKey);
+    if (!bcrypt2.compareSync(password, registered.passwordHash)) return res.status(401).json({ error: "This phone is registered. Use the password chosen during sign-up, or reset it with Forgot password. Phone number as password applies only to first sign-in for an enquiry account." });
+    const token = createResidentAccessToken("", registered.phoneKey);
     return res.json({ accessToken: token, resident: { id: "", name: registered.name, email: registered.email }, accountType: "enquiry" });
   }
-  const enquiries = db.prepare("SELECT name,phone FROM resident_stay_requirements ORDER BY created_at DESC").all().filter((x) => digits(x.phone) === phoneKey);
+  const enquiries = db.prepare("SELECT name,phone FROM resident_stay_requirements ORDER BY created_at DESC").all().filter((x) => digits(x.phone) === phoneKey || digits(x.phone).length >= 10 && digits(x.phone).slice(-10) === localPhoneKey);
   if (!enquiries.length) return res.status(401).json({ error: "No stay enquiry is registered with this phone number. Submit an enquiry first, then sign in using the phone number as username and initial password." });
-  let account = db.prepare("SELECT password_hash as passwordHash FROM resident_enquiry_accounts WHERE phone_key=?").get(phoneKey);
+  const enquiryAccounts = db.prepare("SELECT phone_key as phoneKey,password_hash as passwordHash FROM resident_enquiry_accounts").all()
+    .filter((row) => digits(row.phoneKey) === phoneKey || digits(row.phoneKey).length >= 10 && digits(row.phoneKey).slice(-10) === localPhoneKey);
+  if (enquiryAccounts.length > 1) return res.status(409).json({ error: "This mobile number matches more than one enquiry account. Contact support to verify the correct account." });
+  let account = enquiryAccounts[0];
+  const accountPhoneKey = account?.phoneKey || localPhoneKey;
   if (!account) {
-    if (digits(password) !== phoneKey) return res.status(401).json({ error: "For your first enquiry sign-in, use your phone number as the initial password." });
+    if (digits(password).slice(-10) !== localPhoneKey) return res.status(401).json({ error: "For your first enquiry sign-in, use your phone number as the initial password." });
     const now = nowIso2();
-    db.prepare("INSERT OR IGNORE INTO resident_enquiry_accounts (phone_key,password_hash,created_at,updated_at) VALUES (?,?,?,?)").run(phoneKey, hash(password), now, now);
-    account = db.prepare("SELECT password_hash as passwordHash FROM resident_enquiry_accounts WHERE phone_key=?").get(phoneKey);
+    db.prepare("INSERT OR IGNORE INTO resident_enquiry_accounts (phone_key,password_hash,created_at,updated_at) VALUES (?,?,?,?)").run(accountPhoneKey, hash(accountPhoneKey), now, now);
+    account = db.prepare("SELECT phone_key as phoneKey,password_hash as passwordHash FROM resident_enquiry_accounts WHERE phone_key=?").get(accountPhoneKey);
   }
-  if (!bcrypt2.compareSync(password, String(account.passwordHash || "")) && !(phoneKey === digits(password) && bcrypt2.compareSync(phoneKey, String(account.passwordHash || "")))) return res.status(401).json({ error: "Phone number or password is incorrect." });
-  const token = createResidentAccessToken("", phoneKey);
+  if (!bcrypt2.compareSync(password, String(account.passwordHash || "")) && !(digits(password).slice(-10) === localPhoneKey && bcrypt2.compareSync(localPhoneKey, String(account.passwordHash || "")))) return res.status(401).json({ error: "Phone number or password is incorrect. If you changed your password before, use the new password or choose Forgot password." });
+  const token = createResidentAccessToken("", account.phoneKey || accountPhoneKey);
   return res.json({ accessToken: token, resident: { id: "", name: String(enquiries[0].name || "Resident"), email: "" }, accountType: "enquiry" });
 });
 app.get("/api/resident/portal/session", (req, res) => {
@@ -1857,7 +1882,7 @@ app.get("/api/resident/portal/dashboard", (req, res) => {
   if (!resident) {
     const phoneKey = auth2.phoneKey;
     if (!phoneKey) return res.status(401).json({ error: "Resident sign-in is required." });
-    const stayRequirements2 = db.prepare("SELECT * FROM resident_stay_requirements ORDER BY created_at DESC LIMIT 1000").all().filter((r) => String(r.phone || "").replace(/\D/g, "") === phoneKey).slice(0, 100);
+    const stayRequirements2 = db.prepare("SELECT * FROM resident_stay_requirements ORDER BY created_at DESC LIMIT 1000").all().filter((r) => { const digitsOnly = String(r.phone || "").replace(/\D/g, ""); return digitsOnly === phoneKey || digitsOnly.length >= 10 && phoneKey.length >= 10 && digitsOnly.slice(-10) === phoneKey.slice(-10); }).slice(0, 100);
     if (!stayRequirements2.length) {
       const registered = db.prepare("SELECT name,email FROM resident_portal_signups WHERE phone_key=?").get(phoneKey);
       if (!registered) return res.status(404).json({ error: "No enquiries were found for this resident account." });
@@ -2010,12 +2035,12 @@ app.get("/api/bootstrap", auth, (req, res) => {
   const activityEvents = db.prepare('SELECT title,detail,kind,created_at as createdAt FROM activities WHERE organization_id=? ORDER BY created_at DESC LIMIT 100').all(org);
   const auditEvents = db.prepare('SELECT a.action,a.entity,a.entity_id as entityId,a.created_at as createdAt,u.name as actor FROM audit_log a LEFT JOIN users u ON u.id=a.user_id AND u.organization_id=a.organization_id WHERE a.organization_id=? ORDER BY a.created_at DESC LIMIT 100').all(org).map((a) => ({title:a.action.replace(/[._]/g,' '),detail:a.entity+' · '+a.entityId+(a.actor?' · '+a.actor:''),kind:a.entity,createdAt:a.createdAt}));
   const activities = [...activityEvents,...auditEvents].sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,100);
-  const roomRows = db.prepare(`SELECT r.id,r.property_id as propertyId,p.name as property,r.number,r.type,r.floor_name as floorName,b.id as bedId,b.label as bedLabel FROM rooms r JOIN properties p ON p.id=r.property_id LEFT JOIN beds b ON b.room_id=r.id AND b.organization_id=r.organization_id WHERE r.organization_id=? ORDER BY p.name,r.number,b.label`).all(org);
+  const roomRows = db.prepare(`SELECT r.id,r.property_id as propertyId,p.name as property,r.number,r.type,r.floor_name as floorName,r.public_description as publicDescription,r.public_photo as publicPhoto,r.public_rent as publicRent,r.public_listed as publicListed,l.slug as publicListingSlug,b.id as bedId,b.label as bedLabel FROM rooms r JOIN properties p ON p.id=r.property_id LEFT JOIN public_property_listings l ON l.property_id=r.property_id AND l.organization_id=r.organization_id AND l.published=1 LEFT JOIN beds b ON b.room_id=r.id AND b.organization_id=r.organization_id WHERE r.organization_id=? ORDER BY p.name,r.number,b.label`).all(org);
   const roomMap = /* @__PURE__ */ new Map();
   for (const rr of roomRows) {
     let room = roomMap.get(rr.id);
     if (!room) {
-      room = { id: rr.id, propertyId: rr.propertyId, property: rr.property, number: rr.number, type: rr.type, floorName: rr.floorName, beds: [] };
+      room = { id: rr.id, propertyId: rr.propertyId, property: rr.property, number: rr.number, type: rr.type, floorName: rr.floorName, publicDescription: rr.publicDescription, publicPhoto: rr.publicPhoto, publicRent: rr.publicRent, publicListed: rr.publicListed, publicListingSlug: rr.publicListingSlug, beds: [] };
       roomMap.set(rr.id, room);
     }
     if (rr.bedId) room.beds.push({ id: rr.bedId, label: rr.bedLabel });
@@ -2134,7 +2159,7 @@ app.patch("/api/platform/partner-applications/:id", platformAuth, (req, res) => 
   if (!result.changes) return res.status(404).json({ error: "Partner application was not found." });
   res.json({ ok: true, status });
 });
-app.get("/api/platform/partner-payouts", platformAuth, (_req, res) => res.json({ partners: db.prepare("SELECT a.id,a.name,a.phone_key as phone,a.email,a.status,(SELECT COUNT(*) FROM partner_clients c WHERE c.partner_id=a.id) as clients,(SELECT COUNT(*) FROM partner_clients c WHERE c.partner_id=a.id AND c.stage='CONVERTED') as conversions FROM partner_applications a WHERE a.status='APPROVED' ORDER BY a.name").all(), payouts: db.prepare("SELECT p.id,p.partner_id as partnerId,a.name as partnerName,p.amount_paise as amountPaise,p.period,p.status,p.note,p.created_at as createdAt FROM partner_payouts p JOIN partner_applications a ON a.id=p.partner_id ORDER BY p.created_at DESC LIMIT 1000").all() }));
+app.get("/api/platform/partner-payouts", platformAuth, (_req, res) => res.json({ partners: db.prepare("SELECT a.id,a.name,a.phone_key as phone,a.email,a.status,(SELECT COUNT(*) FROM partner_clients c WHERE c.partner_id=a.id) as clients,(SELECT COUNT(*) FROM partner_clients c WHERE c.partner_id=a.id AND c.stage IN ('CONVERTED','PAYOUT')) as conversions FROM partner_applications a WHERE a.status='APPROVED' ORDER BY a.name").all(), payouts: db.prepare("SELECT p.id,p.partner_id as partnerId,a.name as partnerName,p.amount_paise as amountPaise,p.period,p.status,p.note,p.created_at as createdAt FROM partner_payouts p JOIN partner_applications a ON a.id=p.partner_id ORDER BY p.created_at DESC LIMIT 1000").all() }));
 app.post("/api/platform/partner-payouts", platformAuth, (req, res) => {
   const partnerId = val(req.body?.partnerId, 100), amount = Math.round(Number(req.body?.amount) * 100), period = val(req.body?.period, 100), note = val(req.body?.note, 500), status = String(req.body?.status || "UPCOMING").toUpperCase();
   if (!db.prepare("SELECT id FROM partner_applications WHERE id=? AND status='APPROVED'").get(partnerId)) return res.status(404).json({ error: "Approved partner was not found." });
@@ -2620,7 +2645,7 @@ app.post("/api/properties", auth, (req, res) => {
   res.status(201).json(row);
 });
 app.post("/api/rooms", auth, (req, res) => {
-  const b = req.body || {}, u = userFor(req), propertyId = val(b.propertyId, 100), number = val(b.number, 50), type = val(b.type, 60) || "Standard", floorName = val(b.floorName, 100), bedCount = Math.max(0, Math.round(Number(b.beds) || 0));
+  const b = req.body || {}, u = userFor(req), propertyId = val(b.propertyId, 100), number = val(b.number, 50), type = val(b.type, 60) || "Standard", floorName = val(b.floorName, 100), bedCount = Math.max(0, Math.round(Number(b.beds) || 0)), publicListed = b.publicListed === true || b.publicListed === "1" || b.publicListed === "on", publicDescription = val(b.publicDescription, 1200), publicPhoto = val(b.publicPhoto, 1_200_000), publicRent = Math.max(0, Math.round(Number(b.publicRent) || 0));
   const limit = planLimitFailure(u.organizationId, "beds", bedCount);
   if (limit) return res.status(403).json(limit);
   const property = db.prepare("SELECT id,name,beds,rooms_count as roomsCount,floor_name as floorName FROM properties WHERE id=? AND organization_id=?").get(propertyId, u.organizationId);
@@ -2631,13 +2656,14 @@ app.post("/api/rooms", auth, (req, res) => {
   const selectedFloor = floorName || property.floorName;
   if (!selectedFloor) return res.status(400).json({ error: "Choose a floor for this room." });
   if (!number || bedCount < 1) return res.status(400).json({ error: "Enter a room number and at least one bed." });
+  if (publicListed && (!publicDescription || !publicPhoto || publicRent <= 0)) return res.status(400).json({ error: "A public room listing needs a description, photo, and monthly rent." });
   const counts = db.prepare("SELECT COUNT(*) as rooms,COALESCE(SUM((SELECT COUNT(*) FROM beds b WHERE b.room_id=r.id)),0) as beds FROM rooms r WHERE r.organization_id=? AND r.property_id=?").get(u.organizationId, propertyId);
   if (property.roomsCount > 0 && counts.rooms >= property.roomsCount) return res.status(400).json({ error: `This property has reached its ${property.roomsCount}-room limit.` });
   if (counts.beds + bedCount > property.beds) return res.status(400).json({ error: `This property has ${property.beds - counts.beds} unassigned beds available.` });
   const roomId = uid2();
   try {
     const insert = db.transaction(() => {
-      db.prepare("INSERT INTO rooms (id,organization_id,property_id,number,type,created_at,floor_name) VALUES (?, ?, ?, ?, ?, ?, ?)").run(roomId, u.organizationId, propertyId, number, type, nowIso2(), selectedFloor);
+      db.prepare("INSERT INTO rooms (id,organization_id,property_id,number,type,created_at,floor_name,public_description,public_photo,public_rent,public_listed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(roomId, u.organizationId, propertyId, number, type, nowIso2(), selectedFloor, publicDescription, publicPhoto, publicRent, publicListed ? 1 : 0);
       const addBed = db.prepare("INSERT INTO beds VALUES (?, ?, ?, ?, ?)");
       for (let i = 0; i < bedCount; i++) addBed.run(uid2(), u.organizationId, roomId, i < 26 ? String.fromCharCode(65 + i) : `B${i + 1}`, nowIso2());
     });
@@ -2649,13 +2675,14 @@ app.post("/api/rooms", auth, (req, res) => {
   }
 });
 app.patch("/api/rooms/:id", auth, (req, res) => {
-  const u = userFor(req), number = val(req.body?.number, 50), type = val(req.body?.type, 60) || "Standard", floorName = val(req.body?.floorName, 100);
+  const b = req.body || {}, u = userFor(req), number = val(b.number, 50), type = val(b.type, 60) || "Standard", floorName = val(b.floorName, 100), publicListed = b.publicListed === true || b.publicListed === "1" || b.publicListed === "on", publicDescription = val(b.publicDescription, 1200), publicPhoto = val(b.publicPhoto, 1_200_000), publicRent = Math.max(0, Math.round(Number(b.publicRent) || 0));
   if (!number || !floorName) return res.status(400).json({ error: "Enter a room number and choose a floor." });
+  if (publicListed && (!publicDescription || !publicPhoto || publicRent <= 0)) return res.status(400).json({ error: "A public room listing needs a description, photo, and monthly rent." });
   const room = db.prepare("SELECT id,property_id as propertyId,number as oldNumber FROM rooms WHERE id=? AND organization_id=?").get(req.params.id, u.organizationId);
   if (!room) return res.status(404).json({ error: "Room not found." });
   try {
     const update = db.transaction(() => {
-      db.prepare("UPDATE rooms SET number=?,type=?,floor_name=? WHERE id=? AND organization_id=?").run(number, type, floorName, room.id, u.organizationId);
+      db.prepare("UPDATE rooms SET number=?,type=?,floor_name=?,public_description=?,public_photo=?,public_rent=?,public_listed=? WHERE id=? AND organization_id=?").run(number, type, floorName, publicDescription, publicPhoto, publicRent, publicListed ? 1 : 0, room.id, u.organizationId);
       if (number !== room.oldNumber) {
         const residents = db.prepare("SELECT id,room FROM residents WHERE organization_id=? AND property_id=?").all(u.organizationId, room.propertyId);
         const updateResident = db.prepare("UPDATE residents SET room=? WHERE id=?");
@@ -3361,10 +3388,10 @@ app.get("/api/partner/session", partnerAuth, (req, res) => { const partner = db.
 app.post("/api/partner/logout", (req, res) => { const token = String(req.get("authorization") || "").match(/^Bearer\s+(.+)$/i)?.[1] || ""; if (token) db.prepare("DELETE FROM partner_portal_tokens WHERE token_hash=?").run(residentTokenHash(token)); res.json({ ok: true }); });
 app.get("/api/partner/dashboard", partnerAuth, (req, res) => {
   const id = req.partnerId, partner = db.prepare("SELECT id,name,email,phone_key as phone,status,date_of_birth as dateOfBirth,qualification,address,city,state,pincode FROM partner_applications WHERE id=?").get(id), clients = db.prepare("SELECT id,name,phone,email,business_name as businessName,area,stage,notes,created_at as createdAt,updated_at as updatedAt FROM partner_clients WHERE partner_id=? ORDER BY updated_at DESC").all(id), payouts = db.prepare("SELECT id,amount_paise as amountPaise,period,status,note,created_at as createdAt FROM partner_payouts WHERE partner_id=? ORDER BY created_at DESC").all(id);
-  res.json({ partner, clients, payouts: payouts.map((p) => ({ ...p, amount: Number(p.amountPaise || 0) / 100 })), metrics: { clients: clients.length, converted: clients.filter((c) => c.stage === "CONVERTED").length, totalPayout: payouts.filter((p) => p.status === "PAID").reduce((n, p) => n + Number(p.amountPaise || 0), 0) / 100, upcomingPayout: payouts.filter((p) => p.status === "UPCOMING").reduce((n, p) => n + Number(p.amountPaise || 0), 0) / 100 } });
+  res.json({ partner, clients, payouts: payouts.map((p) => ({ ...p, amount: Number(p.amountPaise || 0) / 100 })), metrics: { clients: clients.length, converted: clients.filter((c) => c.stage === "CONVERTED" || c.stage === "PAYOUT").length, totalPayout: payouts.filter((p) => p.status === "PAID").reduce((n, p) => n + Number(p.amountPaise || 0), 0) / 100, upcomingPayout: payouts.filter((p) => p.status === "UPCOMING").reduce((n, p) => n + Number(p.amountPaise || 0), 0) / 100 } });
 });
 app.post("/api/partner/clients", partnerAuth, (req, res) => { const b = req.body || {}, name = val(b.name, 120), phone = val(b.phone, 30), email = val(b.email, 180).toLowerCase(), business = val(b.businessName, 180), area = val(b.area, 180), notes = val(b.notes, 1200); if (name.length < 2) return res.status(400).json({ error: "Enter the client’s name." }); const id = uid2(), now = nowIso2(); db.prepare("INSERT INTO partner_clients (id,partner_id,name,phone,email,business_name,area,stage,notes,created_at,updated_at) VALUES (?,?,?,?,?,?,?,'POTENTIAL',?,?,?)").run(id, req.partnerId, name, phone, email, business, area, notes, now, now); res.status(201).json({ id }); });
-app.patch("/api/partner/clients/:id", partnerAuth, (req, res) => { const b = req.body || {}, stage = String(b.stage || "").toUpperCase(), current = db.prepare("SELECT id FROM partner_clients WHERE id=? AND partner_id=?").get(req.params.id, req.partnerId); if (!current) return res.status(404).json({ error: "Client was not found." }); if (!["POTENTIAL","CONTACTED","FOLLOW_UP","CONVERTED"].includes(stage)) return res.status(400).json({ error: "Choose a valid pipeline stage." }); db.prepare("UPDATE partner_clients SET stage=?,notes=?,updated_at=? WHERE id=? AND partner_id=?").run(stage, val(b.notes, 1200), nowIso2(), req.params.id, req.partnerId); res.json({ ok: true }); });
+app.patch("/api/partner/clients/:id", partnerAuth, (req, res) => { const b = req.body || {}, stage = String(b.stage || "").toUpperCase(), current = db.prepare("SELECT id FROM partner_clients WHERE id=? AND partner_id=?").get(req.params.id, req.partnerId); if (!current) return res.status(404).json({ error: "Client was not found." }); if (!["POTENTIAL","CONTACTED","FOLLOW_UP","CONVERTED","PAYOUT"].includes(stage)) return res.status(400).json({ error: "Choose a valid pipeline stage." }); db.prepare("UPDATE partner_clients SET stage=?,notes=?,updated_at=? WHERE id=? AND partner_id=?").run(stage, val(b.notes, 1200), nowIso2(), req.params.id, req.partnerId); res.json({ ok: true }); });
 app.post("/api/partner/password", partnerAuth, (req, res) => { const current = String(req.body?.currentPassword || ""), next = String(req.body?.newPassword || ""), row = db.prepare("SELECT password_hash as passwordHash FROM partner_applications WHERE id=?").get(req.partnerId); if (!row || !bcrypt2.compareSync(current, row.passwordHash)) return res.status(401).json({ error: "Current password is incorrect." }); if (next.length < 8) return res.status(400).json({ error: "Use a password with at least 8 characters." }); db.prepare("UPDATE partner_applications SET password_hash=?,updated_at=? WHERE id=?").run(hash(next), nowIso2(), req.partnerId); res.json({ ok: true }); });
 app.post("/api/public/business-inquiries", (req, res) => {
   const ip = String(req.ip || req.socket.remoteAddress || "unknown"), now = Date.now(), bucket = publicLeadWindows.get(ip);
@@ -3384,10 +3411,10 @@ app.get("/api/public/stay", (req, res) => {
     x.amenities = JSON.parse(x.amenitiesJson || "[]");
     x.photos = JSON.parse(x.photosJson || "[]");
     x.roomTypes = db.prepare("SELECT DISTINCT type FROM rooms WHERE property_id=? ORDER BY type").all(x.propertyId).map((r) => r.type);
-    delete x.amenitiesJson;
-    delete x.photosJson;
-    x.availableBeds = Math.max(0, Number(x.beds || 0) - Number(db.prepare("SELECT COUNT(*) as n FROM residents WHERE organization_id=(SELECT organization_id FROM properties WHERE id=?) AND property_id=? AND occupancy_status='Active'").get(x.propertyId, x.propertyId)?.n || 0));
-    x.availableRooms = Number(db.prepare("SELECT COUNT(*) as n FROM rooms WHERE property_id=? AND organization_id=(SELECT organization_id FROM properties WHERE id=?)").get(x.propertyId, x.propertyId)?.n || 0);
+  delete x.amenitiesJson;
+  delete x.photosJson;
+  x.availableBeds = Math.max(0, Number(x.beds || 0) - Number(db.prepare("SELECT COUNT(*) as n FROM residents WHERE organization_id=(SELECT organization_id FROM properties WHERE id=?) AND property_id=? AND occupancy_status='Active'").get(x.propertyId, x.propertyId)?.n || 0));
+  x.availableRooms = Number(db.prepare("SELECT COUNT(*) as n FROM rooms WHERE property_id=?").get(x.propertyId)?.n || 0);
     delete x.publicPhone;
     return x;
   });
@@ -3399,6 +3426,7 @@ app.get("/api/public/stay/:slug", (req, res) => {
   x.amenities = JSON.parse(x.amenitiesJson || "[]");
   x.photos = JSON.parse(x.photosJson || "[]");
   x.roomTypes = db.prepare("SELECT DISTINCT type FROM rooms WHERE property_id=? ORDER BY type").all(x.propertyId).map((r) => r.type);
+  x.publicRooms = db.prepare("SELECT r.number,r.type,r.floor_name as floorName,r.public_description as description,r.public_photo as photo,r.public_rent as rent,(SELECT COUNT(*) FROM beds b WHERE b.room_id=r.id) as beds,MAX(0,(SELECT COUNT(*) FROM beds b WHERE b.room_id=r.id)-(SELECT COUNT(*) FROM residents z WHERE z.organization_id=r.organization_id AND z.property_id=r.property_id AND z.occupancy_status='Active' AND (z.room='Room '||r.number OR z.room LIKE 'Room '||r.number||' ·%'))) as availableBeds FROM rooms r WHERE r.property_id=? AND r.public_listed=1 ORDER BY r.floor_name,r.number").all(x.propertyId);
   delete x.amenitiesJson;
   delete x.photosJson;
   x.availableBeds = Math.max(0, Number(x.beds || 0) - Number(db.prepare("SELECT COUNT(*) as n FROM residents WHERE organization_id=(SELECT organization_id FROM properties WHERE id=?) AND property_id=? AND occupancy_status='Active'").get(x.propertyId, x.propertyId)?.n || 0));

@@ -38,7 +38,7 @@ class AppErrorBoundary extends React.Component<{ children: React.ReactNode }, { 
   }
 }
 
-const webNetworkPath=/^\/(resident|stay|find-a-pg|start-business|how-it-works|about|faqs|contact|privacy|terms|marketplace|booking-leads|public-listings)(\/|$)/.test(window.location.pathname)&&!window.autrobDesktop?.isDesktop;
+const webNetworkPath=/^\/(resident|stay|find-a-pg|start-business|join-us|partner|how-it-works|about|faqs|contact|privacy|terms|marketplace|booking-leads|public-listings)(\/|$)/.test(window.location.pathname)&&!window.autrobDesktop?.isDesktop;
 const application=window.location.pathname==='/platform/network'||window.location.pathname==='/platform'?<PlatformAdmin/>:window.location.pathname==='/owner/signup'&&!window.autrobDesktop?.isDesktop?<OwnerSignup/>:window.location.pathname==='/password-reset'&&!window.autrobDesktop?.isDesktop?<PasswordResetPage kind="owner"/>:webNetworkPath?<NetworkPages/>:<App/>;
 document.documentElement.dataset.nivasbookReady = 'true';
 ReactDOM.createRoot(document.getElementById('root')!).render(<React.StrictMode><AppErrorBoundary>{application}</AppErrorBoundary></React.StrictMode>);

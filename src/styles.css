@@ -240,3 +240,21 @@
 .desktop-master-license{display:grid;gap:14px;margin:0 0 20px;padding:18px;border:1px solid #dce8df;border-radius:14px;background:linear-gradient(135deg,#f5faf5,#fff)}.desktop-master-license-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}.desktop-master-license-heading h3{margin:4px 0;font-size:16px;color:#263b2e}.desktop-master-license-heading p{margin:0;color:#718078;font-size:12px;line-height:1.5}.desktop-master-active,.desktop-master-inactive{flex:none;padding:6px 10px;border-radius:999px;background:#e6f4e9;color:#287342;font-size:11px;font-weight:700}.desktop-master-inactive{background:#f1f3f1;color:#77827a}.desktop-master-license form{display:flex;align-items:flex-end;gap:10px}.desktop-master-license form label{flex:1;display:grid;gap:6px;font-size:12px;font-weight:650;color:#4b5b50}.desktop-master-license form input{width:100%;min-height:40px;padding:9px 11px;border:1px solid #d7e0d9;border-radius:8px;background:#fff;font:inherit;letter-spacing:.3px}.desktop-master-license-current{display:flex;align-items:center;gap:10px;flex-wrap:wrap;color:#596a5e;font-size:12px}.desktop-master-license-current code{padding:5px 8px;border-radius:6px;background:#fff;border:1px solid #e1e8e2;color:#50645a}.desktop-master-license-current small{color:#89938c}.desktop-master-license-current .button{margin-left:auto}.desktop-master-license .admin-error{margin:0}@media(max-width:600px){.desktop-master-license form{align-items:stretch;flex-direction:column}.desktop-master-license-heading{flex-direction:column}.desktop-master-license-current .button{width:100%;margin-left:0}}
 /* Keep rejected backup restores visibly explained in the backup panel. */
 .backup-restore-error{grid-column:1/-1;display:flex;flex-direction:column;gap:4px;margin-top:12px;padding:12px 14px;border:1px solid #efc8c2;border-radius:10px;background:#fff6f4;color:#8d3e34;font-size:14px;line-height:1.45}.backup-restore-error strong{font-size:14px;color:#87362d}
+
+/* Room listing fields and imagery */
+.room-card-photo{display:block;width:100%;height:170px;object-fit:cover;border-radius:12px 12px 0 0;background:#edf2ee}
+.room-listing-summary{display:grid;gap:6px;padding:8px 0 12px;min-width:0}
+.room-listing-summary p{margin:0;color:#64746a;overflow-wrap:anywhere;line-height:1.45}
+.room-listing-summary strong{color:#247654;font-size:17px}
+.room-listing-summary strong small{font-size:12px;font-weight:500}
+.room-public-state{display:inline-flex;width:max-content;max-width:100%;padding:4px 8px;border-radius:999px;font-size:11px;font-weight:800}
+.room-public-state.is-public{background:#e7f5eb;color:#27734d}
+.room-public-state.is-private{background:#f0f2f1;color:#68756d}
+.room-public-fields{display:grid;gap:12px;margin:20px 0;padding:16px;border:1px solid #e3ebe5;border-radius:14px;background:#f7faf8}
+.room-public-fields h3,.room-public-fields p{margin:0}
+.room-public-fields p{color:#68776e;line-height:1.5}
+.room-public-fields label{display:grid;gap:6px}
+.room-publish-toggle{display:flex!important;align-items:center;gap:9px}
+.room-public-preview{max-width:240px;max-height:160px;object-fit:cover;border-radius:10px}
+.room-foot-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+@media(max-width:600px){.room-card-photo{height:145px}.room-public-fields{padding:12px}}

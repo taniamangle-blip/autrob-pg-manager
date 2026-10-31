@@ -74,3 +74,16 @@
 .resident-requirement-success{display:grid;gap:9px;padding:16px 18px;border:1px solid #b8dfcb;border-radius:12px;background:#f0faf4;color:#245d40;font-size:14px}.resident-requirement-success>strong{font-size:17px}.resident-requirement-login-help{display:grid;gap:5px;padding:12px 14px;border-radius:9px;background:#fff;border:1px solid #d8ebdf}.resident-requirement-login-help>strong{font-size:14px}.resident-requirement-login-help small{color:#557163}.resident-requirement-success>a{display:inline-flex;align-items:center;gap:7px;width:max-content;color:#126b47;font-weight:700}
 
 .resident-requirement-success>.resident-requirement-login-button{min-height:42px;width:max-content;padding:0 15px;border-radius:9px;background:#237f60;color:#fff;text-decoration:none;font-size:13px;font-weight:750;box-shadow:0 4px 12px #237f6025}.resident-requirement-success>.resident-requirement-login-button:hover{background:#196b50}
+
+/* Public room inventory is informational; owner-only resident occupancy stays in the workspace. */
+.resident-public-room-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:12px 0 24px}
+.resident-public-room{min-width:0;overflow:hidden;border:1px solid #e6ece7;border-radius:14px;background:#fff}
+.resident-public-room>img,.resident-public-room-placeholder{display:block;width:100%;height:180px;object-fit:cover;background:#edf3ef}
+.resident-public-room-placeholder{display:grid;place-items:center;color:#6d9480}
+.resident-public-room>div:not(.resident-public-room-placeholder){padding:14px}
+.resident-public-room h4{margin:5px 0 7px;font-size:16px;color:#233d31}
+.resident-public-room p{min-height:38px;margin:0 0 9px;overflow-wrap:anywhere;color:#68776e}
+.resident-public-room strong{display:block;font-size:18px;color:#246c50}
+.resident-public-room strong small{font-size:12px;font-weight:500}
+.resident-public-room-availability{display:block;margin-top:8px;color:#358057;font-size:12px;font-weight:700}
+@media(max-width:640px){.resident-public-room-grid{grid-template-columns:minmax(0,1fr)}}

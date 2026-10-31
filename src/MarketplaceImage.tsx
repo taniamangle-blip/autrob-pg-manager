@@ -21,7 +21,7 @@ export default function MarketplaceImage({id,title,src}:{id:string;title:string;
   if(tile===undefined)return src?<img src={src} alt={title}/>:<div className="marketplace-image-empty" role="img" aria-label={`${title} image unavailable`}/>;
   const column=tile%4,row=Math.floor(tile/4);
   return <div className="marketplace-ai-photo" role="img" aria-label={`${title}, product photograph`}>
-    <img src="/demo/marketplace-ai-contact-sheet.png" alt="" aria-hidden="true" style={{left:`${-105*column-2.5}%`,top:`${-105*row-2.5}%`}}/>
+    <div className="marketplace-ai-crop" aria-hidden="true" style={{backgroundPosition:`${column/3*100}% ${row/3*100}%`}}/>
     <span className="marketplace-ai-label">AI product photo</span>
   </div>;
 }

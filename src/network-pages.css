@@ -106,3 +106,36 @@
 .net-market-meta b{max-width:58%;line-height:1.4}
 .net-market-meta span{max-width:42%;justify-content:flex-end;text-align:right;line-height:1.4}
 .net-market-body>.net-button{margin-top:auto}
+
+/* Booking hub and owner listing cards: keep each card's text and actions inside its column. */
+.net-internal-bookings{margin:0 0 28px}
+.net-internal-bookings>header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin:0 0 15px}
+.net-internal-bookings>header h2{margin:4px 0;font-size:22px}
+.net-internal-bookings>header p{margin:0;color:#738078}
+.net-internal-bookings .net-lead-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+.net-internal-lead .net-lead-card-body,.net-owner-card-main,.net-owner-actions{min-width:0}
+.net-internal-lead .net-lead-name,.net-internal-lead .net-lead-card-foot{overflow-wrap:anywhere}
+.net-request-kind-tag,.net-direct-kind-tag{display:inline-flex!important;width:max-content;max-width:100%;padding:4px 8px;border-radius:999px;background:#eaf4ef;color:#267452;font-size:10px!important;font-weight:800;letter-spacing:.05em}
+.net-request-kind-tag{background:#fff4dc;color:#93610a}
+.net-owner-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.net-owner-card{display:grid;grid-template-columns:minmax(100px,150px) minmax(0,1fr);gap:14px;align-items:start;min-width:0;padding:16px;border-radius:16px}
+.net-owner-image{width:100%;height:120px;object-fit:cover}
+.net-owner-card-main{overflow-wrap:anywhere}
+.net-owner-card-main>div{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.net-owner-card-main h3,.net-owner-card-main p,.net-owner-card-main span{min-width:0;overflow-wrap:anywhere}
+.net-owner-actions{grid-column:2;display:flex;justify-content:flex-start;align-items:center;gap:9px;flex-wrap:wrap}
+@media(max-width:760px){.net-internal-bookings>header{flex-direction:column}.net-internal-bookings .net-lead-cards,.net-owner-list{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:480px){.net-owner-card{grid-template-columns:1fr}.net-owner-image{height:170px}.net-owner-actions{grid-column:1}}
+
+/* Public stay detail responsiveness: contain long titles and keep media in its own grid. */
+.net-detail{min-width:0;overflow-x:clip}
+.net-detail-head{align-items:flex-start;flex-wrap:wrap}
+.net-detail-head>div:first-child{flex:1 1 360px;min-width:0}
+.net-detail-head h1{max-width:100%;overflow-wrap:anywhere;word-break:normal;line-height:1.16}
+.net-detail-head>div:first-child>p{min-width:0;flex-wrap:wrap;overflow-wrap:anywhere;line-height:1.5}
+.net-price-box{flex:0 1 210px;min-width:0}
+.net-photo-grid{width:100%;min-width:0;grid-template-columns:repeat(4,minmax(0,1fr));height:clamp(190px,30vw,340px);overflow:hidden}
+.net-photo-grid img{min-width:0;min-height:0;object-fit:cover;object-position:center}
+.net-owner-card{min-width:0;overflow:hidden}
+.net-owner-image{display:block;width:100%;height:120px;object-fit:cover;object-position:center;border-radius:10px}
+@media(max-width:650px){.net-detail-head{flex-direction:column;align-items:stretch}.net-detail-head>div:first-child{flex:1 1 auto}.net-price-box{width:100%;flex:1 1 auto;justify-items:start;grid-template-columns:1fr auto;align-items:center}.net-photo-grid{height:auto;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:clamp(105px,30vw,165px)}.net-photo-grid img:first-child{grid-column:span 2;grid-row:span 2}}
