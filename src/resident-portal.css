@@ -47,3 +47,20 @@
 .resident-community-art.tile-0,.resident-community-art.tile-1,.resident-community-art.tile-2,.resident-community-art.tile-3{background-position-y:17%}
 .resident-community-art.tile-4,.resident-community-art.tile-5,.resident-community-art.tile-6,.resident-community-art.tile-7{background-position-y:83%}
 .resident-manali-art{background-image:url('/demo/resident-offer-manali.png');background-size:cover;background-position:center}
+
+.resident-dashboard-search-cta{justify-content:flex-start;min-height:88px;background:linear-gradient(110deg,#edf8f2 0%,#fff 72%);box-shadow:0 8px 24px rgba(34,96,70,.06)}.resident-search-cta-icon{width:46px;height:46px;flex:none;border-radius:14px;background:#d8eee2;color:#267d5e;display:grid;place-items:center}.resident-dashboard-search-cta>div{flex:1}.resident-dashboard-search-cta .resident-eyebrow{font-size:10px;letter-spacing:.12em}.resident-dashboard-search-cta strong{font-size:17px}.resident-dashboard-search-cta small{line-height:1.45}.resident-offer-actions{display:flex;flex-direction:column;align-items:flex-end;gap:8px;margin-left:auto;flex:none}.resident-offer-actions>a{display:flex;align-items:center;gap:5px;color:#288e7b;text-decoration:none;font-weight:700;font-size:12px}.resident-request-booking{display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:9px 12px;border:0;border-radius:9px;background:#247f60;color:#fff;font:inherit;font-weight:700;font-size:12px;cursor:pointer;white-space:nowrap}.resident-request-booking:disabled{opacity:.7;cursor:default}.resident-request-booking.is-pending{background:#f3f6f4;color:#52655b}@media(max-width:600px){.resident-dashboard-search-cta{align-items:center;flex-direction:row;flex-wrap:wrap;padding:14px}.resident-dashboard-search-cta>div{min-width:calc(100% - 64px)}.resident-dashboard-search-cta>a{width:100%;justify-content:center}.resident-offer-actions{width:100%;margin-left:94px;align-items:flex-start}.resident-request-booking{white-space:normal;text-align:left}}
+
+@media(min-width:601px){.resident-dashboard-search-cta{align-items:center;justify-content:space-between;flex-direction:row;flex-wrap:nowrap}.resident-dashboard-search-cta>div{flex:1;min-width:0}.resident-dashboard-search-cta>a{width:auto;flex:none;justify-content:center;margin-left:auto}}
+
+/* Keep Explore stays on the right edge of the dashboard callout at every width. */
+.resident-dashboard-search-cta{display:flex;align-items:center;justify-content:space-between;flex-direction:row;flex-wrap:nowrap;gap:12px}
+.resident-dashboard-search-cta>div{flex:1 1 auto;min-width:0}
+.resident-dashboard-search-cta>a{flex:0 0 auto;width:auto;margin-left:auto;justify-content:center;white-space:nowrap}
+@media(max-width:600px){.resident-dashboard-search-cta{gap:8px;padding:12px}.resident-search-cta-icon{width:38px;height:38px}.resident-dashboard-search-cta strong{font-size:14px}.resident-dashboard-search-cta small{font-size:11px}.resident-dashboard-search-cta>a{padding:0 9px;font-size:11px}}
+
+/* Explore Stays is a real sidebar destination to the public stay search page. */
+.resident-panel-sidebar>.resident-panel-nav-link{width:100%;min-height:43px;display:flex;align-items:center;gap:11px;padding:0 11px;border-radius:10px;background:transparent;color:#596a64;text-decoration:none;font:600 13px inherit;text-align:left}
+.resident-panel-sidebar>.resident-panel-nav-link svg:last-child{margin-left:auto;color:#a2b0aa}
+.resident-panel-sidebar>.resident-panel-nav-link:hover{background:#f3f7f5}
+@media(max-width:760px){.resident-panel-sidebar>.resident-panel-nav-link{justify-content:center;min-height:40px;padding:0 4px;font-size:11px}.resident-panel-sidebar>.resident-panel-nav-link svg:last-child{display:none}}
+

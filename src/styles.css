@@ -206,6 +206,10 @@
 .resident-month-filter{display:flex;align-items:center;gap:9px;width:max-content;max-width:100%;margin:12px 0 14px;padding:8px 12px;border:1px solid #dce8e1;border-radius:11px;background:#f8fcf9;color:#4f695a}
 .resident-month-filter span{font-size:13px;font-weight:700}
 .resident-month-filter input{height:34px;padding:0 8px;border:1px solid #dce6df;border-radius:8px;background:#fff;color:#33463a;font:650 13px 'DM Sans',sans-serif}
+.resident-month-filter select{height:34px;padding:0 30px 0 10px;border:1px solid #dce6df;border-radius:8px;background:#fff;color:#33463a;font:650 13px 'DM Sans',sans-serif}
+.resident-type-tag{display:inline-flex;align-items:center;border-radius:999px;padding:5px 9px;font-size:10px;font-weight:800;white-space:nowrap}
+.resident-type-tag.monthly{background:#edf2ff;color:#4d5ea8}
+.resident-type-tag.day-pass{background:#fff4df;color:#98631a}
 .electric-distribution-filters>.filter-chip{flex:1 1 0;justify-content:center;height:42px;min-width:0;font-size:13px;font-weight:750}
 .location-score-summary{display:grid;gap:3px;justify-items:end;min-width:120px}
 .location-score-summary strong{font:800 25px Manrope;color:#23804d}
@@ -243,6 +247,7 @@
 
 /* Room listing fields and imagery */
 .room-card-photo{display:block;width:100%;height:170px;object-fit:cover;border-radius:12px 12px 0 0;background:#edf2ee}
+.desktop-app .room-card-photo{width:100%;height:auto;aspect-ratio:4/3;max-height:384px;object-fit:cover}
 .room-listing-summary{display:grid;gap:6px;padding:8px 0 12px;min-width:0}
 .room-listing-summary p{margin:0;color:#64746a;overflow-wrap:anywhere;line-height:1.45}
 .room-listing-summary strong{color:#247654;font-size:17px}
@@ -257,4 +262,5 @@
 .room-publish-toggle{display:flex!important;align-items:center;gap:9px}
 .room-public-preview{max-width:240px;max-height:160px;object-fit:cover;border-radius:10px}
 .room-foot-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-@media(max-width:600px){.room-card-photo{height:145px}.room-public-fields{padding:12px}}
+@media(max-width:600px){.room-card-photo{height:145px}.desktop-app .room-card-photo{height:auto;max-height:none;aspect-ratio:4/3}.room-public-fields{padding:12px}}
+

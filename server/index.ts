@@ -519,7 +519,7 @@ function registerDesktopLicenseActivation(app2, db2, userFor2, licenseAuth2) {
         signal: AbortSignal.timeout(15e3)
       });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok) return res.status(response.status).json({ error: result.error || "The license server rejected this activation." });
+      if (!response.ok) return res.status(response.status).json({ error: result.error || `The license portal returned HTTP ${response.status}. Check that the active portal has desktop license activation enabled.` });
       const normalized = normalizeKey(req.body?.key);
       const hash2 = keyHash(normalized);
       const licenseId = uid();
@@ -660,8 +660,7 @@ if (!process.env.NIVASBOOK_DESKTOP_TOKEN) {
   const saveNetworkEntitlement = db.prepare("INSERT OR IGNORE INTO commercial_plan_features (plan_code,feature_code,enabled) VALUES (?,?,1)");
   for (const [plan, codes] of Object.entries(defaultEntitlements)) for (const code of codes) saveNetworkEntitlement.run(plan, code);
 }
-if (!process.env.NIVASBOOK_DESKTOP_TOKEN) {
-  db.exec(`
+db.exec(`
 CREATE TABLE IF NOT EXISTS public_property_listings (
  property_id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, slug TEXT NOT NULL UNIQUE,
  title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', city TEXT NOT NULL DEFAULT '', area TEXT NOT NULL DEFAULT '',
@@ -723,6 +722,7 @@ CREATE TABLE IF NOT EXISTS network_sample_dismissals (organization_id TEXT NOT N
   if (!db.prepare("PRAGMA table_info(booking_leads)").all().some((c) => c.name === "enquiry_id")) db.exec("ALTER TABLE booking_leads ADD COLUMN enquiry_id TEXT NOT NULL DEFAULT ''");
   if (!db.prepare("PRAGMA table_info(booking_leads)").all().some((c) => c.name === "duration")) db.exec("ALTER TABLE booking_leads ADD COLUMN duration TEXT NOT NULL DEFAULT ''");
   if (!db.prepare("PRAGMA table_info(resident_stay_requirements)").all().some((c) => c.name === "gender")) db.exec("ALTER TABLE resident_stay_requirements ADD COLUMN gender TEXT NOT NULL DEFAULT ''");
+if (!process.env.NIVASBOOK_DESKTOP_TOKEN) {
   const initialMarketplaceCategories = ["Beds", "Mattresses", "Almirahs & Wardrobes", "Tables & Chairs", "Bedsheets & Linen", "Fans, Coolers & AC", "Geysers & Water Purifiers", "CCTV & Networking", "Inverters & Batteries", "Kitchen Equipment", "Refrigerators & Washing Machines", "Cleaning Equipment", "Fire Safety", "Locks & Access Control", "Sign Boards", "Furniture", "Electrical Items", "Plumbing Items", "Bathroom Accessories", "Painting", "Plumbing Services", "Electrical Work", "Carpentry", "Furniture Repair", "AC Service", "RO Service", "Pest Control", "Deep Cleaning", "Laundry Service", "CCTV Installation", "Internet Installation", "Property Maintenance", "Security Guards", "Housekeeping Staff", "Wardens & PG Managers", "Cooks & Kitchen Helpers", "Cleaners", "Property Brokers & Leasing", "Insurance", "Legal Services", "Accounting & GST", "Licensing & Compliance", "Marketing & Photography", "Digital Marketing"];
   const saveMarketplaceCategory = db.prepare("INSERT OR IGNORE INTO marketplace_categories (id,name,kind,active,sort_order,created_at) VALUES (?,?,'Product / Service',1,?,?)");
   initialMarketplaceCategories.forEach((name, index) => saveMarketplaceCategory.run(`seed-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`, name, index, (/* @__PURE__ */ new Date()).toISOString()));
@@ -1070,9 +1070,7 @@ app.patch("/api/platform/wallet-recharge-requests/:id", platformAuth, (req, res)
   res.json({ ok: true, ...outcome });
 });
 app.get("/api/downloads/windows", ownerAuth, (_req, res) => {
-  const installer = path.join(root, "outputs", "Autrob-Stay-Windows-Updated-2026-10-28.zip");
-  if (!fsSync.existsSync(installer)) return res.status(404).json({ error: "The Windows installer is not available on this server yet." });
-  res.download(installer, "Autrob-Stay-Windows-Updated-2026-10-28.zip");
+  res.redirect(302, "https://github.com/taniamangle-blip/autrob-pg-manager/releases/download/windows-autrobpmv-1-20261103/AutrobPMV.1-Windows-20261103.zip");
 });
 app.use("/api/network", (req, res, next) => desktopApp ? res.status(404).json({ error: "This module is available in the web application." }) : next());
 app.use("/api/public/stay", (req, res, next) => desktopApp ? res.status(404).json({ error: "This module is available in the web application." }) : next());
@@ -1258,14 +1256,26 @@ app.get("/api/desktop/master-license/status", desktopAuth, (_req, res) => {
 app.post("/api/desktop/master-license/activate", desktopAuth, (req, res) => {
   if (!desktopApp) return res.status(404).json({ error: "Not found." });
   const normalized = normalizeLicenseKey(req.body?.key), candidateHash = crypto2.createHash("sha256").update(normalized).digest("hex").toUpperCase();
-  if (!safeEqual(candidateHash, DESKTOP_MASTER_LICENSE_HASH)) return res.status(401).json({ error: "The key could not be verified." });
-  const existing = desktopMasterLicenseState();
-  if (existing?.active) return res.json({ ok: true, active: true, plan: "Business", expiresAt: existing.expiresAt });
-  if (existing) return res.status(410).json({ error: "This key is no longer active." });
-  const activatedAt = nowIso2(), expiresAt = addCalendarYear(activatedAt);
-  db.prepare("INSERT INTO desktop_master_license (id,activated_at,expires_at,key_hint) VALUES (1,?,?,?)").run(activatedAt, expiresAt, "\u2022\u2022\u2022\u2022-" + normalized.slice(-6));
-  db.prepare("UPDATE organizations SET plan='BUSINESS',status='Active',trial_ends_at='',next_billing_at='' WHERE id=?").run(desktopWorkspaceOrgId);
-  res.json({ ok: true, active: true, plan: "Business", expiresAt });
+  if (!normalized || !safeEqual(candidateHash, DESKTOP_MASTER_LICENSE_HASH)) return res.status(401).json({ error: "The key could not be verified. Check the key and try again." });
+  try {
+    const existing = desktopMasterLicenseState();
+    if (existing?.active) return res.json({ ok: true, active: true, plan: "Business", expiresAt: existing.expiresAt });
+    if (existing) return res.status(410).json({ error: "This key has expired. Contact the platform administrator for a new key." });
+    const activatedAt = nowIso2(), expiresAt = addCalendarYear(activatedAt);
+    const activate = db.transaction(() => {
+      const workspace = db.prepare("SELECT id FROM organizations WHERE id=?").get(desktopWorkspaceOrgId);
+      if (!workspace) throw new Error("The local owner workspace is missing. Restore the workspace database and try again.");
+      db.prepare("INSERT INTO desktop_master_license (id,activated_at,expires_at,key_hint) VALUES (1,?,?,?)").run(activatedAt, expiresAt, "\u2022\u2022\u2022\u2022-" + normalized.slice(-6));
+      const result = db.prepare("UPDATE organizations SET plan='BUSINESS',status='Active',trial_ends_at='',next_billing_at='' WHERE id=?").run(desktopWorkspaceOrgId);
+      if (result.changes !== 1) throw new Error("The local owner workspace could not be updated.");
+    });
+    activate();
+    res.json({ ok: true, active: true, plan: "Business", expiresAt });
+  } catch (error) {
+    console.error("Desktop master license activation failed:", error);
+    const message = error instanceof Error ? error.message : "Could not save the activation on this computer.";
+    res.status(500).json({ error: message });
+  }
 });
 app.post("/api/desktop/master-license/remove", desktopAuth, (_req, res) => {
   db.prepare("DELETE FROM desktop_master_license WHERE id=1").run();
@@ -2430,7 +2440,8 @@ app.post("/api/residents", auth, (req, res) => {
   const securityDeposit = Math.round(Number(body.securityDeposit) || 0), securityAmountReceived = Math.round(Number(body.securityAmountReceived) || 0), advanceAmount = Math.round(Number(body.advanceAmount) || 0), advanceDate = val(body.advanceDate, 10) || (/* @__PURE__ */ new Date()).toISOString().slice(0, 10), amount = stayType === "Day Pass" ? perDayRent : rent, moveIn = stayType === "Day Pass" ? checkInDate : val(body.date, 30), joined = moveIn ? (/* @__PURE__ */ new Date(`${moveIn}T00:00:00`)).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : (/* @__PURE__ */ new Date()).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
   if ((advanceAmount > 0 || securityAmountReceived > 0) && (!/^\d{4}-\d{2}-\d{2}$/.test(moveIn) || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(advanceDate))) return res.status(400).json({ error: "Enter a move-in date and a valid advance payment date." });
   const row = { id, name: val(body.name, 100), phone, email: portalEmail || null, propertyId, property, room, rent: amount, due: val(body.dueDate, 30), securityDeposit, moveIn, stayType, professional: val(body.professional, 100), checkInDate, checkOutDate, perDayRent: stayType === "Day Pass" ? perDayRent : 0, address: val(body.address, 300), companyName: val(body.companyName, 160), status: "Pending", joined, color: "mint" };
-  db.prepare("INSERT INTO residents (id,organization_id,name,phone,email,property_id,property,room,rent,due,status,joined,color,created_at,security_deposit,move_in_date,stay_type,professional,check_out_date,per_day_rent,address,company_name,document_type,document_number,document_file_name,document_data,kyc_verified) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").run(id, u.organizationId, row.name, row.phone, row.email, row.propertyId, row.property, row.room, row.rent, row.due, row.status, row.joined, row.color, nowIso2(), row.securityDeposit, row.moveIn, row.stayType, row.professional, row.checkOutDate, row.perDayRent, row.address, row.companyName, val(body.documentType, 80), val(body.documentNumber, 120), val(body.documentFileName, 240), String(body.documentData || ""), 0);
+  db.transaction(() => {
+  db.prepare("INSERT INTO residents (id,organization_id,name,phone,email,property_id,property,room,rent,due,status,joined,color,created_at,security_deposit,move_in_date,stay_type,professional,check_out_date,per_day_rent,address,company_name,document_type,document_number,document_file_name,document_data,kyc_verified) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").run(id, u.organizationId, row.name, row.phone, row.email, row.propertyId, row.property, row.room, row.rent, row.due, row.status, row.joined, row.color, nowIso2(), row.securityDeposit, row.moveIn, row.stayType, row.professional, row.checkOutDate, row.perDayRent, row.address, row.companyName, val(body.documentType, 80), val(body.documentNumber, 120), val(body.documentFileName, 240), String(body.documentData || ""), 0);
   if (portalPassword) db.prepare("UPDATE residents SET portal_password_hash=? WHERE id=? AND organization_id=?").run(hash(portalPassword), id, u.organizationId);
   if (advanceAmount > 0 || securityAmountReceived > 0) {
     const moveInPeriod = moveIn.slice(0, 7), advanceReceiptPeriod = advanceDate.slice(0, 7), moveInDay = Number(moveIn.slice(8, 10)), nextPeriod = (() => {
@@ -2446,6 +2457,7 @@ app.post("/api/residents", auth, (req, res) => {
   }
   db.prepare("INSERT INTO activities VALUES (?, ?, ?, ?, ?, ?)").run(uid2(), u.organizationId, "New resident added", `${row.name} \xB7 ${row.property}`, "resident", nowIso2());
   audit(u.organizationId, u.id, "resident.created", "resident", id);
+  })();
   res.status(201).json(row);
 });
 app.patch("/api/residents/:id", auth, (req, res) => {
@@ -3351,6 +3363,17 @@ app.delete("/api/resident/portal/stay-requirements/:id", (req, res) => {
   db.prepare("DELETE FROM resident_stay_requirements WHERE id=?").run(requirement.id);
   res.json({ ok: true });
 });
+app.post("/api/resident/portal/stay-quotes/:id/request", (req, res) => {
+  const auth2 = residentPortalIdentity(req), phoneKey = String(auth2.phoneKey || "").replace(/\D/g, "");
+  if (!phoneKey) return res.status(401).json({ error: "Resident sign-in is required." });
+  const quote = db.prepare("SELECT q.id,q.status,q.organization_id as organizationId,r.id as requirementId,r.phone FROM resident_stay_quotes q JOIN resident_stay_requirements r ON r.id=q.requirement_id WHERE q.id=?").get(val(req.params.id, 100));
+  const requirementPhone = String(quote?.phone || "").replace(/\D/g, "");
+  if (!quote || requirementPhone.length < 10 || phoneKey.length < 10 || requirementPhone.slice(-10) !== phoneKey.slice(-10)) return res.status(404).json({ error: "This quotation was not found for your resident account." });
+  if (quote.status === "CONFIRMED") return res.status(409).json({ error: "The owner has already confirmed this booking." });
+  if (quote.status === "REQUESTED") return res.json({ ok: true, status: "REQUESTED", message: "Your booking request is already with the property owner." });
+  db.prepare("UPDATE resident_stay_quotes SET status='REQUESTED',updated_at=? WHERE id=? AND status='QUOTED'").run(nowIso2(), quote.id);
+  res.json({ ok: true, status: "REQUESTED", message: "Booking request sent to the property owner." });
+});
 app.post("/api/public/stay-requirements", (req, res) => {
   const ip = String(req.ip || req.socket.remoteAddress || "unknown"), now = Date.now(), bucket = publicLeadWindows.get(ip);
   if (bucket && now - bucket.start < 6e4 && bucket.count >= 8) return res.status(429).json({ error: "Too many requests. Please try again in a minute." });
@@ -3470,7 +3493,7 @@ app.get("/api/network/listings", ownerAuth, requireNetworkFeature("public_pg_lis
 app.put("/api/network/listings/:propertyId", ownerAuth, requireNetworkFeature("public_pg_listing"), (req, res) => {
   const u = userFor(req), p = db.prepare("SELECT id,name,address FROM properties WHERE id=? AND organization_id=?").get(req.params.propertyId, u.organizationId);
   if (!p) return res.status(404).json({ error: "Property not found." });
-  const b = req.body || {}, title = val(b.title, 160) || p.name, slug = slugify(val(b.slug, 120) || `${val(b.city, 100)}-${title}`), photos = Array.isArray(b.photos) ? b.photos.filter((x) => typeof x === "string" && (/^https:\/\//i.test(x) || /^data:image\/(png|jpeg|webp);base64,/i.test(x) && x.length < 13e5)).slice(0, 8) : [], amenities = Array.isArray(b.amenities) ? b.amenities.filter((x) => typeof x === "string").map((x) => x.slice(0, 80)).slice(0, 40) : [];
+  const b = req.body || {}, title = val(b.title, 160) || p.name, slug = slugify(val(b.slug, 120) || `${val(b.city, 100)}-${title}`), photos = Array.isArray(b.photos) ? [...new Set(b.photos.filter((x) => typeof x === "string" && (/^https:\/\//i.test(x) || /^data:image\/(png|jpeg|webp);base64,/i.test(x) && x.length < 13e5)))].slice(0, 8) : [], amenities = Array.isArray(b.amenities) ? b.amenities.filter((x) => typeof x === "string").map((x) => x.slice(0, 80)).slice(0, 40) : [];
   if (b.published && (!val(b.city, 100) || !val(b.area, 120))) return res.status(400).json({ error: "Add a city and area before publishing." });
   const existing = db.prepare("SELECT property_id FROM public_property_listings WHERE property_id=?").get(p.id);
   try {
@@ -3504,6 +3527,7 @@ app.post("/api/network/stay-requirements/:id/quotes", ownerAuth, (req, res) => {
 app.patch("/api/network/stay-requirements/:id/confirm", ownerAuth, (req, res) => {
   const u = userFor(req), quote = db.prepare("SELECT id,status,monthly_rent as monthlyRent FROM resident_stay_quotes WHERE id=? AND requirement_id=? AND organization_id=?").get(val(req.body?.quoteId, 100), req.params.id, u.organizationId);
   if (!quote) return res.status(404).json({ error: "Send a quotation from your property before confirming this enquiry." });
+  if (quote.status !== "REQUESTED" && quote.status !== "CONFIRMED") return res.status(409).json({ error: "The resident must request this booking before you can confirm it." });
   const amountPaise = Math.round(Number(quote.monthlyRent || 0) * 15);
   if (amountPaise < 1) return res.status(400).json({ error: "Set a quoted monthly rent before confirming this booking." });
   const result = db.transaction(() => {
@@ -3746,3 +3770,4 @@ var stopService = () => {
 };
 process.once("SIGINT", stopService);
 process.once("SIGTERM", stopService);
+
