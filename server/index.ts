@@ -940,7 +940,7 @@ var planLimitFailure = (organizationId, resource, adding) => {
 var licenseRequiredError = "Your trial or paid plan has ended. Enter an activation key to continue.";
 var auth = (req, res, next) => {
   if (!req.session?.userId) {
-    const bearer = String(req.get("authorization") || "").match(/^Bearer\\s+(.+)$/i)?.[1];
+    const bearer = String(req.get("authorization") || "").match(/^Bearer\s+(.+)$/i)?.[1];
     const mobileSession = bearer ? db.prepare("SELECT user_id as userId FROM owner_mobile_tokens WHERE token_hash=? AND expires_at>?").get(residentTokenHash(bearer), nowIso2()) : null;
     if (mobileSession) req.session.userId = mobileSession.userId;
   }
@@ -1926,7 +1926,7 @@ app.post("/api/mobile/auth/login", (req, res) => {
   res.json({ accessToken, expiresAt, user: { id: user.id, name: user.name, email: user.email, role: user.role } });
 });
 app.get("/api/mobile/auth/session", (req, res) => {
-  const token = String(req.get("authorization") || "").match(/^Bearer\\s+(.+)$/i)?.[1];
+  const token = String(req.get("authorization") || "").match(/^Bearer\s+(.+)$/i)?.[1];
   const mobileSession = token && db.prepare("SELECT user_id as userId FROM owner_mobile_tokens WHERE token_hash=? AND expires_at>?").get(residentTokenHash(token), nowIso2());
   const user = mobileSession ? db.prepare("SELECT id,name,email,role,organization_id as organizationId FROM users WHERE id=?").get(mobileSession.userId) : null;
   if (!user) return res.status(401).json({ error: "Mobile session expired. Please sign in again." });
@@ -1935,7 +1935,7 @@ app.get("/api/mobile/auth/session", (req, res) => {
   res.json({ user: { id: user.id, name: user.name, email: user.email, role: user.role } });
 });
 app.post("/api/mobile/auth/logout", (req, res) => {
-  const token = String(req.get("authorization") || "").match(/^Bearer\\s+(.+)$/i)?.[1];
+  const token = String(req.get("authorization") || "").match(/^Bearer\s+(.+)$/i)?.[1];
   if (token) db.prepare("DELETE FROM owner_mobile_tokens WHERE token_hash=?").run(residentTokenHash(token));
   res.json({ ok: true });
 });
