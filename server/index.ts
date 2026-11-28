@@ -587,6 +587,7 @@ CREATE TABLE IF NOT EXISTS desktop_master_license (id INTEGER PRIMARY KEY CHECK(
 CREATE TABLE IF NOT EXISTS owner_master_licenses (organization_id TEXT PRIMARY KEY, activated_by TEXT NOT NULL, activated_at TEXT NOT NULL, key_hint TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS resident_portal_tokens (token_hash TEXT PRIMARY KEY, resident_id TEXT NOT NULL DEFAULT '', phone_key TEXT NOT NULL DEFAULT '', expires_at TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, organization_id TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS owner_mobile_tokens (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS org_settings (organization_id TEXT PRIMARY KEY, owner_phone TEXT NOT NULL DEFAULT '', business_name TEXT NOT NULL DEFAULT '', business_address TEXT NOT NULL DEFAULT '', payment_upi TEXT NOT NULL DEFAULT '', bank_name TEXT NOT NULL DEFAULT '', bank_account TEXT NOT NULL DEFAULT '', bank_ifsc TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS properties (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, name TEXT NOT NULL, address TEXT NOT NULL, type TEXT NOT NULL DEFAULT 'PG / Co-living', beds INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, floor_name TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS rooms (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, property_id TEXT NOT NULL, number TEXT NOT NULL, type TEXT NOT NULL DEFAULT 'Standard', created_at TEXT NOT NULL, floor_name TEXT NOT NULL DEFAULT '', public_description TEXT NOT NULL DEFAULT '', public_photo TEXT NOT NULL DEFAULT '', public_rent INTEGER NOT NULL DEFAULT 0, public_listed INTEGER NOT NULL DEFAULT 0, UNIQUE(organization_id,property_id,number), FOREIGN KEY(property_id) REFERENCES properties(id) ON DELETE CASCADE);
@@ -938,6 +939,11 @@ var planLimitFailure = (organizationId, resource, adding) => {
 };
 var licenseRequiredError = "Your trial or paid plan has ended. Enter an activation key to continue.";
 var auth = (req, res, next) => {
+  if (!req.session?.userId) {
+    const bearer = String(req.get("authorization") || "").match(/^Bearer\\s+(.+)$/i)?.[1];
+    const mobileSession = bearer ? db.prepare("SELECT user_id as userId FROM owner_mobile_tokens WHERE token_hash=? AND expires_at>?").get(residentTokenHash(bearer), nowIso2()) : null;
+    if (mobileSession) req.session.userId = mobileSession.userId;
+  }
   const u = userFor(req);
   if (!u) return res.status(401).json({ error: "Please sign in to continue." });
   const accountStatus = db.prepare("SELECT status FROM organizations WHERE id=?").get(u.organizationId)?.status;
@@ -1907,6 +1913,31 @@ app.get("/api/resident/portal/dashboard", (req, res) => {
   if (liveRentDue) invoices.unshift(liveRentDue);
   const phone = String(resident.phone || "").replace(/\D/g, ""), stayRequirements = db.prepare("SELECT * FROM resident_stay_requirements ORDER BY created_at DESC LIMIT 500").all().filter((r) => phone && String(r.phone || "").replace(/\D/g, "") === phone || resident.email && String(r.email || "").toLowerCase() === String(resident.email).toLowerCase()).slice(0, 100), stayOffers = stayRequirements.flatMap((r) => db.prepare("SELECT q.*,l.photos_json as currentPhotos FROM resident_stay_quotes q LEFT JOIN public_property_listings l ON l.property_id=q.property_id WHERE q.requirement_id=? ORDER BY q.created_at DESC").all(r.id).map((q) => ({ ...q, requirementId: r.id, requirementArea: r.area, photos: safeJsonArray(q.currentPhotos || "[]") })));
   res.json({ resident, payments, electricityBills, foodBills, messages, bookings: [], invoices, invoiceSettings, stayRequirements, stayOffers, accountType: "resident" });
+});
+app.post("/api/mobile/auth/login", (req, res) => {
+  const email = String(req.body?.email || "").trim().toLowerCase(), password = String(req.body?.password || "");
+  const user = db.prepare("SELECT id,name,email,role,organization_id as organizationId,password_hash as passwordHash FROM users WHERE lower(email)=?").get(email);
+  if (!user || !bcrypt2.compareSync(password, user.passwordHash)) return res.status(401).json({ error: "Email or password is incorrect." });
+  if (!["owner", "staff", "manager"].includes(String(user.role || "").toLowerCase())) return res.status(403).json({ error: "Owner workspace access is required for the mobile app." });
+  if (!desktopApp && db.prepare("SELECT status FROM organizations WHERE id=?").get(user.organizationId)?.status === "Suspended") return res.status(403).json({ error: "This owner account is suspended. Contact platform support." });
+  db.prepare("DELETE FROM owner_mobile_tokens WHERE expires_at<=?").run(nowIso2());
+  const accessToken = crypto2.randomBytes(32).toString("base64url"), createdAt = nowIso2(), expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1e3).toISOString();
+  db.prepare("INSERT INTO owner_mobile_tokens (token_hash,user_id,expires_at,created_at) VALUES (?,?,?,?)").run(residentTokenHash(accessToken), user.id, expiresAt, createdAt);
+  res.json({ accessToken, expiresAt, user: { id: user.id, name: user.name, email: user.email, role: user.role } });
+});
+app.get("/api/mobile/auth/session", (req, res) => {
+  const token = String(req.get("authorization") || "").match(/^Bearer\\s+(.+)$/i)?.[1];
+  const mobileSession = token && db.prepare("SELECT user_id as userId FROM owner_mobile_tokens WHERE token_hash=? AND expires_at>?").get(residentTokenHash(token), nowIso2());
+  const user = mobileSession ? db.prepare("SELECT id,name,email,role,organization_id as organizationId FROM users WHERE id=?").get(mobileSession.userId) : null;
+  if (!user) return res.status(401).json({ error: "Mobile session expired. Please sign in again." });
+  if (!["owner", "staff", "manager"].includes(String(user.role || "").toLowerCase())) return res.status(403).json({ error: "Owner workspace access is required for the mobile app." });
+  if (!desktopApp && db.prepare("SELECT status FROM organizations WHERE id=?").get(user.organizationId)?.status === "Suspended") return res.status(403).json({ error: "This owner account is suspended. Contact platform support." });
+  res.json({ user: { id: user.id, name: user.name, email: user.email, role: user.role } });
+});
+app.post("/api/mobile/auth/logout", (req, res) => {
+  const token = String(req.get("authorization") || "").match(/^Bearer\\s+(.+)$/i)?.[1];
+  if (token) db.prepare("DELETE FROM owner_mobile_tokens WHERE token_hash=?").run(residentTokenHash(token));
+  res.json({ ok: true });
 });
 app.get("/api/auth/session", (req, res) => {
   const user = userFor(req);
