@@ -1748,7 +1748,8 @@ app.post("/api/resident/portal/login", (req, res) => {
     return res.json({ accessToken: token, resident: { id: "", name: registered.name, email: registered.email }, accountType: "enquiry" });
   }
   const enquiries = db.prepare("SELECT name,phone FROM resident_stay_requirements ORDER BY created_at DESC").all().filter((x) => digits(x.phone) === phoneKey || digits(x.phone).length >= 10 && digits(x.phone).slice(-10) === localPhoneKey);
-  if (!enquiries.length) return res.status(401).json({ error: "No stay enquiry is registered with this phone number. Submit an enquiry first, then sign in using the phone number as username and initial password." });
+  const directBookings = db.prepare("SELECT customer_name as name,phone FROM booking_leads ORDER BY created_at DESC").all().filter((x) => digits(x.phone) === phoneKey || digits(x.phone).length >= 10 && digits(x.phone).slice(-10) === localPhoneKey);
+  if (!enquiries.length && !directBookings.length) return res.status(401).json({ error: "No stay enquiry is registered with this phone number. Submit an enquiry or booking request first, then sign in using the phone number as username and initial password." });
   const enquiryAccounts = db.prepare("SELECT phone_key as phoneKey,password_hash as passwordHash FROM resident_enquiry_accounts").all()
     .filter((row) => digits(row.phoneKey) === phoneKey || digits(row.phoneKey).length >= 10 && digits(row.phoneKey).slice(-10) === localPhoneKey);
   if (enquiryAccounts.length > 1) return res.status(409).json({ error: "This mobile number matches more than one enquiry account. Contact support to verify the correct account." });
@@ -1762,7 +1763,7 @@ app.post("/api/resident/portal/login", (req, res) => {
   }
   if (!bcrypt2.compareSync(password, String(account.passwordHash || "")) && !(digits(password).slice(-10) === localPhoneKey && bcrypt2.compareSync(localPhoneKey, String(account.passwordHash || "")))) return res.status(401).json({ error: "Phone number or password is incorrect. If you changed your password before, use the new password or choose Forgot password." });
   const token = createResidentAccessToken("", account.phoneKey || accountPhoneKey);
-  return res.json({ accessToken: token, resident: { id: "", name: String(enquiries[0].name || "Resident"), email: "" }, accountType: "enquiry" });
+  return res.json({ accessToken: token, resident: { id: "", name: String(enquiries[0]?.name || directBookings[0]?.name || "Resident"), email: "" }, accountType: "enquiry" });
 });
 app.get("/api/resident/portal/session", (req, res) => {
   const auth2 = residentPortalIdentity(req), id = auth2.residentId, resident = id ? db.prepare("SELECT id,name,email FROM residents WHERE id=?").get(id) : null;
@@ -1899,20 +1900,38 @@ app.get("/api/resident/portal/dashboard", (req, res) => {
     const phoneKey = auth2.phoneKey;
     if (!phoneKey) return res.status(401).json({ error: "Resident sign-in is required." });
     const stayRequirements2 = db.prepare("SELECT * FROM resident_stay_requirements ORDER BY created_at DESC LIMIT 1000").all().filter((r) => { const digitsOnly = String(r.phone || "").replace(/\D/g, ""); return digitsOnly === phoneKey || digitsOnly.length >= 10 && phoneKey.length >= 10 && digitsOnly.slice(-10) === phoneKey.slice(-10); }).slice(0, 100);
-    if (!stayRequirements2.length) {
+    const bookingRows = db.prepare("SELECT b.id,b.booking_no as bookingNo,b.customer_name as name,b.phone,b.property_id as propertyId,COALESCE(l.title,p.name,'Property') as propertyName,l.slug,l.photos_json as photosJson,b.room_preference as roomPreference,b.move_in as moveIn,b.duration,b.budget,b.notes,b.status,b.owner_notes as ownerNotes,b.created_at as createdAt FROM booking_leads b LEFT JOIN properties p ON p.id=b.property_id LEFT JOIN public_property_listings l ON l.property_id=b.property_id ORDER BY b.created_at DESC LIMIT 1000").all().filter((r) => { const digitsOnly = String(r.phone || "").replace(/\D/g, ""); return digitsOnly === phoneKey || digitsOnly.length >= 10 && phoneKey.length >= 10 && digitsOnly.slice(-10) === phoneKey.slice(-10); }).map((r) => ({ ...r, photos: safeJsonArray(r.photosJson || "[]") }));
+    if (!stayRequirements2.length && !bookingRows.length) {
       const registered = db.prepare("SELECT name,email FROM resident_portal_signups WHERE phone_key=?").get(phoneKey);
       if (!registered) return res.status(404).json({ error: "No enquiries were found for this resident account." });
       return res.json({ resident: { id: "", name: registered.name, email: registered.email, phone: phoneKey, property: "No confirmed stay", room: "", rent: 0, securityDeposit: 0, stayType: "—", moveIn: "", checkOutDate: "", occupancyStatus: "No confirmed stay", exitDate: "", status: "", due: "" }, payments: [], electricityBills: [], foodBills: [], messages: [], bookings: [], invoices: [], invoiceSettings: null, stayRequirements: [], stayOffers: [], accountType: "enquiry" });
     }
     const stayOffers2 = stayRequirements2.flatMap((r) => db.prepare("SELECT q.*,l.photos_json as currentPhotos FROM resident_stay_quotes q LEFT JOIN public_property_listings l ON l.property_id=q.property_id WHERE q.requirement_id=? ORDER BY q.created_at DESC").all(r.id).map((q) => ({ ...q, requirementId: r.id, requirementArea: r.area, photos: safeJsonArray(q.currentPhotos || "[]") })));
-    return res.json({ resident: { id: "", name: stayRequirements2[0].name, email: "", phone: phoneKey, property: "Enquiry account", room: "", rent: 0, securityDeposit: 0, stayType: "Enquiry", moveIn: "", checkOutDate: "", occupancyStatus: "No confirmed stay", exitDate: "", status: "", due: "" }, payments: [], electricityBills: [], foodBills: [], messages: [], bookings: [], invoices: [], invoiceSettings: null, stayRequirements: stayRequirements2, stayOffers: stayOffers2, accountType: "enquiry" });
+    return res.json({ resident: { id: "", name: stayRequirements2[0]?.name || bookingRows[0]?.name || "Resident", email: "", phone: phoneKey, property: "Enquiry account", room: "", rent: 0, securityDeposit: 0, stayType: "Enquiry", moveIn: "", checkOutDate: "", occupancyStatus: "No confirmed stay", exitDate: "", status: "", due: "" }, payments: [], electricityBills: [], foodBills: [], messages: [], bookings: bookingRows, invoices: [], invoiceSettings: null, stayRequirements: stayRequirements2, stayOffers: stayOffers2, accountType: "enquiry" });
   }
   const payments = db.prepare("SELECT id,stay_id as stayId,amount,date,method,purpose,status,invoice_no as invoiceNo,billing_period as billingPeriod FROM payments WHERE organization_id=? AND resident_id=? ORDER BY date DESC,created_at DESC").all(resident.organizationId, id), electricityBills = db.prepare("SELECT b.id,b.amount,b.paid_amount as paidAmount,b.waived_amount as waivedAmount,b.status,c.period_year as year,c.period_month as month,c.rate FROM electricity_bills b JOIN electricity_cycles c ON c.id=b.cycle_id WHERE b.organization_id=? AND b.resident_id=? ORDER BY c.period_year DESC,c.period_month DESC").all(resident.organizationId, id), foodBills = db.prepare("SELECT id,items_json as itemsJson,amount,bill_date as billDate,status FROM food_bills WHERE organization_id=? AND resident_id=? ORDER BY bill_date DESC,created_at DESC").all(resident.organizationId, id), messages = db.prepare("SELECT id,body,category,status,channel,created_at as createdAt,sent_at as sentAt FROM messages WHERE organization_id=? AND resident_id=? ORDER BY created_at DESC LIMIT 100").all(resident.organizationId, id), invoiceSettings = db.prepare("SELECT business_name as businessName,payment_upi as paymentUpi,bank_name as bankName,bank_account as bankAccount,bank_ifsc as bankIfsc,payment_qr_url as paymentQrUrl FROM org_settings WHERE organization_id=?").get(resident.organizationId);
   const invoices = payments.map((p) => ({ id: p.id, type: p.purpose || "Payment", date: p.date, amount: Number(p.amount) || 0, status: p.status || "Paid", reference: p.invoiceNo || "", detail: p.billingPeriod || p.method || "", dueAmount: p.status === "Paid" ? 0 : Number(p.amount) || 0 }));
   const liveRentDue = currentPortalRentInvoice(resident, payments);
   if (liveRentDue) invoices.unshift(liveRentDue);
   const phone = String(resident.phone || "").replace(/\D/g, ""), stayRequirements = db.prepare("SELECT * FROM resident_stay_requirements ORDER BY created_at DESC LIMIT 500").all().filter((r) => phone && String(r.phone || "").replace(/\D/g, "") === phone || resident.email && String(r.email || "").toLowerCase() === String(resident.email).toLowerCase()).slice(0, 100), stayOffers = stayRequirements.flatMap((r) => db.prepare("SELECT q.*,l.photos_json as currentPhotos FROM resident_stay_quotes q LEFT JOIN public_property_listings l ON l.property_id=q.property_id WHERE q.requirement_id=? ORDER BY q.created_at DESC").all(r.id).map((q) => ({ ...q, requirementId: r.id, requirementArea: r.area, photos: safeJsonArray(q.currentPhotos || "[]") })));
-  res.json({ resident, payments, electricityBills, foodBills, messages, bookings: [], invoices, invoiceSettings, stayRequirements, stayOffers, accountType: "resident" });
+  const residentBookings = db.prepare("SELECT b.id,b.booking_no as bookingNo,b.customer_name as name,b.phone,b.property_id as propertyId,COALESCE(l.title,p.name,'Property') as propertyName,l.slug,l.photos_json as photosJson,b.room_preference as roomPreference,b.move_in as moveIn,b.duration,b.budget,b.notes,b.status,b.owner_notes as ownerNotes,b.created_at as createdAt FROM booking_leads b LEFT JOIN properties p ON p.id=b.property_id LEFT JOIN public_property_listings l ON l.property_id=b.property_id ORDER BY b.created_at DESC LIMIT 1000").all().filter((r) => { const digitsOnly = String(r.phone || "").replace(/\D/g, ""); return phone && (digitsOnly === phone || digitsOnly.length >= 10 && phone.length >= 10 && digitsOnly.slice(-10) === phone.slice(-10)); }).map((r) => ({ ...r, photos: safeJsonArray(r.photosJson || "[]") }));
+  res.json({ resident, payments, electricityBills, foodBills, messages, bookings: residentBookings, invoices, invoiceSettings, stayRequirements, stayOffers, accountType: "resident" });
+});
+app.post("/api/resident/portal/bookings/:id/requests", (req, res) => {
+  const auth2 = residentPortalIdentity(req), phone = String(auth2.phoneKey || "").replace(/\D/g, "");
+  if (!phone) return res.status(401).json({ error: "Resident sign-in is required." });
+  const row = db.prepare("SELECT id,phone,status,notes FROM booking_leads WHERE id=?").get(val(req.params.id, 100));
+  const rowPhone = String(row?.phone || "").replace(/\D/g, "");
+  if (!row || rowPhone.length < 10 || phone.length < 10 || rowPhone.slice(-10) !== phone.slice(-10)) return res.status(404).json({ error: "This booking request was not found for your account." });
+  if (!String(row.status || "").toUpperCase().includes("CONFIRM")) return res.status(409).json({ error: "Wait for the property owner to confirm this booking before requesting stay extras or an extension." });
+  const kind = ["SERVICE", "EXTENSION", "SERVICE_AND_EXTENSION"].includes(String(req.body?.kind || "").toUpperCase()) ? String(req.body.kind).toUpperCase() : "SERVICE";
+  const items = Array.isArray(req.body?.items) ? req.body.items.filter((x) => typeof x === "string").map((x) => val(x, 100)).filter(Boolean).slice(0, 10) : [];
+  const message = val(req.body?.message, 1200);
+  if (!items.length && message.length < 4) return res.status(400).json({ error: "Choose a service or enter the extension dates and request details." });
+  const entry = `[Resident ${kind.toLowerCase().replaceAll("_", " ")} request · ${nowIso2()}]${items.length ? ` Services: ${items.join(", ")}.` : ""}${message ? ` Details: ${message}` : ""}`;
+  const nextNotes = [String(row.notes || "").trim(), entry].filter(Boolean).join("\n\n").slice(0, 4000);
+  db.prepare("UPDATE booking_leads SET notes=?,updated_at=? WHERE id=?").run(nextNotes, nowIso2(), row.id);
+  res.status(201).json({ ok: true, message: "Your request was sent to the property team. They will confirm availability and any price difference." });
 });
 app.post("/api/mobile/auth/login", (req, res) => {
   const email = String(req.body?.email || "").trim().toLowerCase(), password = String(req.body?.password || "");
@@ -3498,6 +3517,8 @@ app.post("/api/public/stay/:slug/book", (req, res) => {
   if (name.length < 2 || phone.replace(/\D/g, "").length < 10) return res.status(400).json({ error: "Enter your name and a valid mobile number." });
   const id = uid2(), created = nowIso2(), sequence = Number(db.prepare("SELECT COUNT(*) as n FROM booking_leads WHERE created_at>=?").get(`${(/* @__PURE__ */ new Date()).getFullYear()}-01-01`).n || 0) + 1, bookingNo = `ABR-${(/* @__PURE__ */ new Date()).getFullYear()}-${String(sequence).padStart(6, "0")}`;
   db.prepare(`INSERT INTO booking_leads (id,booking_no,organization_id,property_id,customer_name,phone,email,gender,occupation,occupants,room_preference,move_in,duration,budget,notes,status,created_at,updated_at) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'NEW',?,? WHERE EXISTS(SELECT 1 FROM public_property_listings WHERE property_id=? AND published=1)`).run(id, bookingNo, db.prepare("SELECT organization_id FROM properties WHERE id=?").pluck().get(listing.propertyId), listing.propertyId, name, phone, val(b.email, 180), val(b.gender, 30), val(b.occupation, 100), Math.min(20, Math.max(1, Number(b.occupants) || 1)), val(b.roomPreference, 100), val(b.moveIn, 20), val(b.duration, 60), Math.max(0, Number(b.budget) || 0), val(b.notes, 1e3), created, created, listing.propertyId);
+  const phoneKey = phone.replace(/\D/g, "");
+  db.prepare("INSERT OR IGNORE INTO resident_enquiry_accounts (phone_key,password_hash,created_at,updated_at) VALUES (?,?,?,?)").run(phoneKey, hash(phoneKey), created, created);
   res.status(201).json({ bookingNo, status: "NEW", message: "Your request has been sent to the property. The owner will contact you to confirm availability." });
 });
 var requireNetworkFeature = (feature) => (req, res, next) => {
@@ -3801,4 +3822,5 @@ var stopService = () => {
 };
 process.once("SIGINT", stopService);
 process.once("SIGTERM", stopService);
+
 
